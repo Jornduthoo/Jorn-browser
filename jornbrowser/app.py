@@ -94,6 +94,8 @@ class App(tk.Tk):
             self.after(300, self._warn_no_chromium)
         if self.cfg.get("auto_update_check", True):
             self.after(2500, lambda: self.check_updates(manual=False))
+        if self.cfg.get("adblock", True):
+            self.after(800, lambda: self._apply_adblock(quiet=True))
 
     # ------------------------------------------------------------------ updates
 
@@ -315,6 +317,13 @@ class App(tk.Tk):
 
     def _build_extensions(self, parent):
         f = ttk.Frame(parent, padding=(4, 14, 4, 10))
+        ca = T.card(f)
+        ca.outer.pack(fill="x", pady=(0, 12))
+        self.adblock = tk.BooleanVar(value=self.cfg.get("adblock", True))
+        ttk.Checkbutton(ca, text="🛡  Advertenties en trackers blokkeren", variable=self.adblock,
+                        command=lambda: self._apply_adblock(quiet=False)).pack(anchor="w")
+        ttk.Label(ca, text="Met uBlock Origin Lite, in elke identiteit. Wordt zelf gedownload en bijgewerkt.",
+                  style="CardMuted.TLabel").pack(anchor="w", pady=(2, 0))
         c = T.card(f)
         c.outer.pack(fill="x")
         ttk.Label(c, text="Extensie toevoegen", style="CardTitle.TLabel").pack(anchor="w")
@@ -599,6 +608,26 @@ class App(tk.Tk):
             except Exception as e:  # noqa: BLE001
                 err = str(e)
                 self.after(0, lambda: messagebox.showerror("Mullvad", f"Ophalen mislukt: {err}"))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _apply_adblock(self, quiet: bool):
+        on = bool(self.adblock.get())
+        self.cfg["adblock"] = on
+        core.save_config(self.cfg)
+        if not quiet:
+            self.status.set("Adblocker downloaden…" if on else "Adblocker uitzetten…")
+
+        def work():
+            try:
+                msg = core.ensure_adblock(on)
+                self.after(0, lambda: (self.status.set(msg) if not quiet else None,
+                                       self._refresh_extensions()))
+            except Exception as e:  # noqa: BLE001
+                err = str(e)
+                core.log(f"adblocker: {err}")
+                if not quiet:
+                    self.after(0, lambda: messagebox.showerror("Adblocker", f"Downloaden mislukt: {err}"))
 
         threading.Thread(target=work, daemon=True).start()
 

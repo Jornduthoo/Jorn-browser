@@ -92,6 +92,7 @@ haar **eigen VPN-server**:
 - Elke "Nieuwe identiteit" geeft een andere server, dus een ander IP, binnen ongeveer 1 seconde.
 - **Land kiezen:** kies onder de grote knop een land (bv. België). Elke nieuwe identiteit krijgt dan een andere server in dat land. "Willekeurig" gebruikt alle landen.
 - **Knop in de browser:** naast je extensies staat het schildje van Jorn Browser. Klik erop, kies een land en je krijgt meteen een nieuwe identiteit in dat land. Het veegborsteltje 🧹 bovenaan doet dat in het gekozen land.
+- **Adblocker:** uBlock Origin Lite zit standaard in elke identiteit (tabblad Extensies → 🛡 Advertenties en trackers blokkeren). Hij wordt vanzelf gedownload en om de 2 weken vernieuwd.
 - Extra identiteiten draaien tegelijk, elk via een andere server.
 - **Alleen Jorn Browser** gaat door de VPN, de rest van je pc niet.
 - Valt de VPN weg, dan kan de browser nergens heen. Je echte IP lekt niet.

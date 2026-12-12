@@ -91,6 +91,8 @@ DEFAULT_CONFIG = {
     "devtools_allow_paste": True,
     # Land voor "Nieuwe identiteit" (landcode, bv. "be"); leeg = willekeurig
     "vpn_country": "",
+    # Advertenties en trackers blokkeren met uBlock Origin Lite (wordt zelf gedownload)
+    "adblock": True,
 }
 
 
@@ -391,6 +393,38 @@ def set_extension_enabled(ext: Extension, enabled: bool) -> None:
 
 def remove_extension(ext: Extension) -> None:
     shutil.rmtree(ext.path, ignore_errors=True)
+
+
+# Ingebouwde adblocker: uBlock Origin Lite uit de Chrome Web Store.
+UBOL_ID = "ddkjiahejlhfcafbddmgiahcphecmpfh"
+UBOL_REFRESH_DAYS = 14  # filterlijsten zitten in de extensie: af en toe vernieuwen
+
+
+def ensure_adblock(enabled: bool) -> str:
+    """Zet de adblocker aan of uit. Downloadt hem als hij er nog niet (of te lang) is."""
+    path = extensions_dir() / UBOL_ID
+    if not enabled:
+        if path.is_dir():
+            (path / ".disabled").write_text("", encoding="utf-8")
+        return "Adblocker uit (vanaf de volgende identiteit)."
+    fresh = not (path / "manifest.json").is_file()
+    old = (not fresh and time.time() - (path / "manifest.json").stat().st_mtime
+           > UBOL_REFRESH_DAYS * 86400)
+    if fresh or old:
+        try:
+            download_extension(UBOL_ID)
+            (path / "manifest.json").touch()
+            log(f"uBlock Origin Lite {'geïnstalleerd' if fresh else 'vernieuwd'}")
+        except Exception as e:  # noqa: BLE001
+            if fresh:
+                raise
+            log(f"uBlock Origin Lite vernieuwen mislukt: {e}")
+    (path / ".disabled").unlink(missing_ok=True)
+    if fresh:  # eerste keer: meteen vastzetten in de werkbalk
+        pinned = load_pinned_extensions()
+        if UBOL_ID not in pinned:
+            pinned_path().write_text(json.dumps(pinned + [UBOL_ID]), encoding="utf-8")
+    return "🛡 Adblocker staat aan."
 
 
 # --------------------------------------------------------------------------- ingebouwde VPN
