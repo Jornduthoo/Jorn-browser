@@ -15,6 +15,7 @@ import re
 import shutil
 import struct
 import subprocess
+import threading
 import sys
 import tempfile
 import time
@@ -656,6 +657,205 @@ def search_extension(cfg: dict) -> Path | None:
     return target
 
 
+
+# --------------------------------------------------------------------------- knop in de browser
+#
+# Een ingebouwde extensie met een knop naast je andere extensies: land kiezen
+# en meteen een nieuwe identiteit (veegborsteltje). De extensie praat met de
+# app via een klein servertje op 127.0.0.1 met een geheime sleutel.
+
+# Vaste publieke sleutel => vaste extensie-ID, zodat ze vastgezet kan blijven.
+CONTROL_KEY = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArJBJilM4c5H3jGKWh5EAeQcY4qxLHkfx5Exapo1bLKKDkPgELjriKTOFtV40yCRSKr2zlWnqI6JU2H9lRh5VUlcWZ8v5YEzXcKsE56UbzyFHuuIUCerkfmXrKnzC5S1O+P96h06zNathf4nYPwF55JqKE2w/ycYJuiAwqUx8A0UCmz474RUxaMlM9dGmRCo+LBplLjH8D5ywaC9gt+JGOodQR9DS/jkrJT7ngd8PN8Qm5S5T7oHlQ2vfi/RAlUsiAIEy/V0rGMi8zyIJGi2eFhjfUfR8EzMtZ6yj6qySVr6TUxIMP0yWi+kG5H28JWmctx7wG0rRr0rpXqDFzWFGTQIDAQAB"
+CONTROL_ID = "kalpghnfklolncmejpmjndknjkgbdemj"
+
+_POPUP_HTML = """<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="popup.css"></head>
+<body>
+<header><img src="icon.png" alt=""><div><b>Jorn Browser</b><small id="now">…</small></div></header>
+<button id="broom" class="broom">🧹 Nieuwe identiteit<span id="where"></span></button>
+<input id="q" type="search" placeholder="Zoek een land…" autocomplete="off">
+<div id="list"></div>
+<p id="msg"></p>
+<script src="config.js"></script><script src="popup.js"></script>
+</body></html>
+"""
+
+_POPUP_CSS = """
+:root{color-scheme:dark}
+body{width:290px;margin:0;padding:12px;background:#0d0f1a;color:#e8eaf6;font:13px "Segoe UI",system-ui,sans-serif}
+header{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+header img{width:28px;height:28px}
+header small{display:block;color:#8a90b0;font-size:11px}
+.broom{width:100%;border:0;border-radius:10px;padding:11px;color:#fff;font:600 14px inherit;cursor:pointer;
+ background:linear-gradient(90deg,#8b5cf6,#6366f1,#22d3ee)}
+.broom span{display:block;font-weight:400;font-size:11px;opacity:.85}
+.broom:hover{filter:brightness(1.1)}
+input{box-sizing:border-box;width:100%;margin:10px 0 6px;padding:7px 9px;border-radius:8px;border:1px solid #262b47;
+ background:#151829;color:#e8eaf6;font:inherit;outline:none}
+input:focus{border-color:#6366f1}
+#list{max-height:300px;overflow-y:auto}
+.c{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:7px;cursor:pointer}
+.c:hover{background:#1c2036}
+.c.sel{background:#232846;outline:1px solid #6366f1}
+.c code{background:#262b47;border-radius:4px;padding:1px 5px;font-size:11px;color:#22d3ee}
+.c .n{margin-left:auto;color:#8a90b0;font-size:11px}
+#msg{color:#8a90b0;font-size:12px;margin:8px 0 0;min-height:1em}
+"""
+
+_POPUP_JS = r"""
+const $ = id => document.getElementById(id);
+const call = (path, body) => fetch(`http://127.0.0.1:${JORN.port}${path}`, {
+  method: body ? "POST" : "GET",
+  headers: {"X-Jorn-Token": JORN.token, "Content-Type": "application/json"},
+  body: body ? JSON.stringify(body) : undefined,
+}).then(r => r.json());
+
+let state = null;
+
+function render() {
+  const q = $("q").value.trim().toLowerCase();
+  const list = $("list");
+  list.textContent = "";
+  const rows = [{code: "", name: "Willekeurig (alle landen)", count: state.total}, ...state.countries];
+  for (const c of rows) {
+    if (q && !(c.name.toLowerCase().includes(q) || c.code.includes(q))) continue;
+    const el = document.createElement("div");
+    el.className = "c" + (c.code === state.country ? " sel" : "");
+    if (c.code) { const k = document.createElement("code"); k.textContent = c.code.toUpperCase(); el.append(k); }
+    el.append(document.createTextNode(c.code ? c.name : "🌍 " + c.name));
+    const n = document.createElement("span"); n.className = "n"; n.textContent = c.count; el.append(n);
+    el.title = "Meteen een nieuwe identiteit in " + c.name;
+    el.onclick = () => go(c.code, c.name);
+    list.append(el);
+  }
+}
+
+async function go(code, name) {
+  $("msg").textContent = "Nieuwe identiteit" + (name ? " in " + name : "") + " wordt gestart…";
+  try { await call("/new", code === undefined ? {} : {country: code}); }
+  catch (e) { $("msg").textContent = "Jorn Browser antwoordt niet. Is de app nog open?"; }
+}
+
+$("broom").onclick = () => go(undefined, state && state.countryName);
+$("q").oninput = render;
+
+call("/state").then(s => {
+  state = s;
+  $("now").textContent = s.current ? "Nu: " + s.current : (s.vpn ? "Geen VPN in dit venster" : "VPN staat uit");
+  $("where").textContent = s.vpn ? (s.countryName || "willekeurig land") + " · alles wissen" : "alles wissen";
+  if (!s.vpn) { $("q").style.display = "none"; $("msg").textContent = "Land kiezen werkt met de ingebouwde VPN (tabblad Netwerk)."; }
+  else render();
+  $("q").focus();
+}).catch(() => { $("now").textContent = "App niet bereikbaar"; $("msg").textContent = "Open Jorn Browser opnieuw."; });
+"""
+
+
+def _asset(name: str) -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    return base / "assets" / name
+
+
+def control_extension(port: int, token: str) -> Path:
+    """Schrijft de knop-extensie (met de poort en sleutel van deze sessie)."""
+    target = builtin_dir() / "control"
+    target.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "manifest_version": 3,
+        "name": "Jorn Browser: land & nieuwe identiteit",
+        "version": "1.0",
+        "key": CONTROL_KEY,
+        "description": "Kies een land en krijg meteen een nieuwe identiteit.",
+        "action": {"default_title": "Jorn Browser: land kiezen / nieuwe identiteit",
+                   "default_popup": "popup.html", "default_icon": "icon.png"},
+        "icons": {"32": "icon.png", "64": "icon64.png"},
+        "host_permissions": [f"http://127.0.0.1:{port}/*"],
+    }
+    files = {
+        "manifest.json": json.dumps(manifest, indent=2),
+        "popup.html": _POPUP_HTML,
+        "popup.css": _POPUP_CSS,
+        "popup.js": _POPUP_JS,
+        "config.js": "const JORN = " + json.dumps({"port": port, "token": token}) + ";\n",
+    }
+    for name, text in files.items():
+        f = target / name
+        if not f.exists() or f.read_text(encoding="utf-8") != text:
+            f.write_text(text, encoding="utf-8")
+    for src, dst in (("logo-32.png", "icon.png"), ("logo-64.png", "icon64.png")):
+        if not (target / dst).exists() and _asset(src).exists():
+            shutil.copyfile(_asset(src), target / dst)
+    return target
+
+
+class ControlServer:
+    """Klein HTTP-servertje op 127.0.0.1 voor de knop in de browser.
+    on_new(country) wordt opgeroepen bij "nieuwe identiteit" (country None = huidig land)."""
+
+    def __init__(self, mgr: "IdentityManager", on_new):
+        import secrets
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        self.mgr, self.on_new = mgr, on_new
+        self.token = secrets.token_urlsafe(24)
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):  # stil
+                pass
+
+            def _ok(self) -> bool:
+                origin = self.headers.get("Origin", "")
+                return (self.headers.get("X-Jorn-Token") == outer.token
+                        and origin in ("", f"chrome-extension://{CONTROL_ID}"))
+
+            def _send(self, code: int, obj) -> None:
+                body = json.dumps(obj).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                if not self._ok() or self.path != "/state":
+                    return self._send(403, {"error": "nee"})
+                self._send(200, outer.state())
+
+            def do_POST(self):
+                if not self._ok() or self.path != "/new":
+                    return self._send(403, {"error": "nee"})
+                try:
+                    n = min(int(self.headers.get("Content-Length") or 0), 4096)
+                    data = json.loads(self.rfile.read(n) or b"{}")
+                except (ValueError, OSError):
+                    data = {}
+                country = data.get("country") if isinstance(data, dict) else None
+                if country is not None and not (country == "" or re.fullmatch(r"[a-z]{2}", str(country))):
+                    return self._send(400, {"error": "land"})
+                self._send(200, {"ok": True})
+                outer.on_new(country)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def state(self) -> dict:
+        cfg = self.mgr.cfg
+        countries = [{"code": c, "name": n, "count": k} for c, n, k in vpn_countries()]
+        cur = (cfg.get("vpn_country") or "").lower()
+        current = ""
+        for i in reversed(list(self.mgr.identities)):
+            if i.tunnel:
+                code = config_country(i.tunnel.conf)
+                current = f"{COUNTRY_NAMES.get(code, code.upper())} · {i.tunnel.conf.stem}"
+                break
+        return {"vpn": cfg.get("proxy_mode") == "vpn", "country": cur,
+                "countryName": COUNTRY_NAMES.get(cur, cur.upper()) if cur else "",
+                "countries": countries, "total": len(list_vpn_configs()), "current": current}
+
+    def stop(self) -> None:
+        self.httpd.shutdown()
+
 # --------------------------------------------------------------------------- bladwijzers
 #
 # Eén centrale bladwijzerlijst (data/bookmarks/Bookmarks) voor alle identiteiten.
@@ -693,8 +893,10 @@ def seed_profile(profile: Path) -> str:
         prefs.setdefault("bookmark_bar", {})["show_on_all_tabs"] = True
         changed = True
     pinned = load_pinned_extensions()
+    if CONTROL_ID not in pinned:  # de knop van Jorn Browser staat altijd vast
+        pinned = [CONTROL_ID] + pinned
     log(f"start profiel {profile.name}: vastgezet={pinned}, bladwijzers={'ja' if digest else 'nee'}")
-    if pinned and prefs.get("extensions", {}).get("pinned_extensions") != pinned:
+    if prefs.get("extensions", {}).get("pinned_extensions") != pinned:
         prefs.setdefault("extensions", {})["pinned_extensions"] = pinned
         changed = True
     if changed:
@@ -995,6 +1197,7 @@ class IdentityManager:
     cfg: dict
     identities: list[Identity] = field(default_factory=list)
     counter: int = 0
+    control: "ControlServer | None" = None
 
     def __post_init__(self):
         self.picker = ProxyPicker(self.cfg.get("proxy_order", "random"))
@@ -1065,6 +1268,8 @@ class IdentityManager:
         search_ext = search_extension(self.cfg)
         if search_ext:
             exts.append(search_ext)
+        if self.control:
+            exts.append(control_extension(self.control.port, self.control.token))
         args = build_args(chromium, profile, proxy, exts, self.cfg)
         if url:
             args[-1] = url

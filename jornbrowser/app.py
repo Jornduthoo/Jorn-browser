@@ -49,6 +49,11 @@ class App(tk.Tk):
         self.cfg = core.load_config()
         core.log(f"=== Jorn Browser v{updater.current_version()} gestart (map {core.app_dir()})")
         self.mgr = core.IdentityManager(self.cfg)
+        try:  # knop in de browser (land kiezen / veegborsteltje)
+            self.mgr.control = core.ControlServer(
+                self.mgr, lambda country: self.after(0, lambda: self._from_browser(country)))
+        except OSError as e:
+            core.log(f"knop in de browser niet gestart: {e}")
         self.status = tk.StringVar(value="Klaar. Klik op Nieuwe identiteit om te starten.")
 
         if not updater.cleanup_after_update():
@@ -795,8 +800,18 @@ class App(tk.Tk):
             "    winget install eloston.ungoogled-chromium\n\n"
             "Of kies chrome.exe zelf via het tabblad Instellingen.")
 
+    def _from_browser(self, country):
+        """Klik op de knop in de browser: (eventueel ander land) + nieuwe identiteit."""
+        if country is not None:
+            self.cfg["vpn_country"] = country
+            core.save_config(self.cfg)
+            self._refresh_countries()
+        self.new_identity()
+
     def on_close(self):
         self.mgr.close_all()
+        if self.mgr.control:
+            self.mgr.control.stop()
         self.destroy()
 
 
