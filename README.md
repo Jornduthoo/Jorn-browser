@@ -10,7 +10,7 @@ Een snelle privacybrowser voor Windows met **Chrome-extensies** en een knop
 
 Jorn Browser is een venster rond **Chromium** (de open-source basis van Chrome).
 Elke identiteit is een Chromium-venster met een **gloednieuw, tijdelijk profiel**.
-Bij "Nieuwe identiteit" (of Ctrl+N) gebeurt dit binnen 1 à 2 seconden:
+Bij "Nieuwe identiteit" (de grote knop, het veegborsteltje 🧹 bovenaan, Ctrl+N of Ctrl+Shift+U) gebeurt dit binnen 1 à 2 seconden:
 
 1. Alle vensters sluiten.
 2. Cookies, cache, geschiedenis en logins worden gewist.
@@ -90,6 +90,7 @@ openen en er is geen installatie of adminrecht nodig. Elke identiteit krijgt
 haar **eigen VPN-server**:
 
 - Elke "Nieuwe identiteit" geeft een andere server, dus een ander IP, binnen ongeveer 1 seconde.
+- **Land kiezen:** kies onder de grote knop een land (bv. België). Elke nieuwe identiteit krijgt dan een andere server in dat land. "Willekeurig" gebruikt alle landen.
 - Extra identiteiten draaien tegelijk, elk via een andere server.
 - **Alleen Jorn Browser** gaat door de VPN, de rest van je pc niet.
 - Valt de VPN weg, dan kan de browser nergens heen. Je echte IP lekt niet.

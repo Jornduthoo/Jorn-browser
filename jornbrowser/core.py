@@ -88,6 +88,8 @@ DEFAULT_CONFIG = {
     "auto_update_check": True,
     # Plakken in de DevTools-console zonder eerst "allow pasting" te typen
     "devtools_allow_paste": True,
+    # Land voor "Nieuwe identiteit" (landcode, bv. "be"); leeg = willekeurig
+    "vpn_country": "",
 }
 
 
@@ -405,6 +407,42 @@ def vpn_dir() -> Path:
 
 def list_vpn_configs() -> list[Path]:
     return sorted(p for p in vpn_dir().glob("*.conf") if p.is_file())
+
+
+# Landnamen voor de landcodes in Mullvad-bestandsnamen (bv. be-bru-wg-101.conf).
+COUNTRY_NAMES = {
+    "al": "Albanië", "ar": "Argentinië", "at": "Oostenrijk", "au": "Australië", "be": "België",
+    "bg": "Bulgarije", "br": "Brazilië", "ca": "Canada", "ch": "Zwitserland", "cl": "Chili",
+    "co": "Colombia", "cy": "Cyprus", "cz": "Tsjechië", "de": "Duitsland", "dk": "Denemarken",
+    "ee": "Estland", "es": "Spanje", "fi": "Finland", "fr": "Frankrijk", "gb": "Verenigd Koninkrijk",
+    "gr": "Griekenland", "hk": "Hongkong", "hr": "Kroatië", "hu": "Hongarije", "id": "Indonesië",
+    "ie": "Ierland", "il": "Israël", "it": "Italië", "jp": "Japan", "mx": "Mexico",
+    "my": "Maleisië", "ng": "Nigeria", "nl": "Nederland", "no": "Noorwegen", "nz": "Nieuw-Zeeland",
+    "pe": "Peru", "ph": "Filipijnen", "pl": "Polen", "pt": "Portugal", "ro": "Roemenië",
+    "rs": "Servië", "se": "Zweden", "sg": "Singapore", "si": "Slovenië", "sk": "Slowakije",
+    "th": "Thailand", "tr": "Turkije", "ua": "Oekraïne", "us": "Verenigde Staten",
+    "za": "Zuid-Afrika", "lv": "Letland", "lt": "Litouwen", "lu": "Luxemburg",
+    "md": "Moldavië", "mk": "Noord-Macedonië", "ba": "Bosnië", "is": "IJsland",
+}
+
+_COUNTRY_RE = re.compile(r"^(?:mullvad[-_])?([a-z]{2})(?:[-_]|\d)", re.I)
+
+
+def config_country(conf: Path) -> str:
+    """Landcode uit de bestandsnaam van een WireGuard-config ("" als onbekend)."""
+    m = _COUNTRY_RE.match(conf.stem)
+    return m.group(1).lower() if m else ""
+
+
+def vpn_countries() -> list[tuple[str, str, int]]:
+    """(code, naam, aantal servers) per land, gesorteerd op naam."""
+    counts: dict[str, int] = {}
+    for c in list_vpn_configs():
+        code = config_country(c)
+        if code:
+            counts[code] = counts.get(code, 0) + 1
+    return sorted(((k, COUNTRY_NAMES.get(k, k.upper()), n) for k, n in counts.items()),
+                  key=lambda t: t[1])
 
 
 def import_vpn_configs(paths: list[str | Path]) -> int:
@@ -1053,6 +1091,12 @@ class IdentityManager:
                              "via het tabblad Netwerk.")
         in_use = {i.tunnel.conf for i in self.identities if i.tunnel}
         free = [c for c in configs if c not in in_use]
+        country = (self.cfg.get("vpn_country") or "").lower()
+        if country and not prefer:
+            free = [c for c in free if config_country(c) == country]
+            if not free:
+                raise ValueError(f"Geen vrije VPN-server in {COUNTRY_NAMES.get(country, country.upper())}. "
+                                 "Kies een ander land of 'Willekeurig'.")
         if not free:
             raise ValueError("Alle VPN-servers zijn al in gebruik door een open identiteit. "
                              "Voeg meer .conf-bestanden toe of sluit een identiteit.")

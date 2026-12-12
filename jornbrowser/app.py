@@ -78,6 +78,7 @@ class App(tk.Tk):
 
         self.bind_all("<Control-n>", lambda e: self.new_identity())
         self.bind_all("<Control-N>", lambda e: self.new_identity())
+        self.bind_all("<Control-Shift-U>", lambda e: self.new_identity())  # zoals Tor Browser
         self.bind_all("<Control-s>", lambda e: self.save_identity())
         self.bind_all("<Control-S>", lambda e: self.save_identity())
         self.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -192,6 +193,13 @@ class App(tk.Tk):
         ttk.Label(txt, text="Privé. Snel. Telkens iemand anders.", style="Muted.TLabel").pack(anchor="w")
         self.pill = T.Pill(h, self.F["small"])
         self.pill.pack(side="right")
+        # Veegborsteltje zoals in Tor Browser: één klik = meteen nieuwe identiteit
+        broom = tk.Label(h, text="🧹", bg=T.BG, fg=T.TEXT, font=("Segoe UI Emoji", 22), cursor="hand2")
+        broom.pack(side="right", padx=(0, 12))
+        broom.bind("<Button-1>", lambda e: self.new_identity())
+        broom.bind("<Enter>", lambda e: broom.configure(fg=T.ACCENT2))
+        broom.bind("<Leave>", lambda e: broom.configure(fg=T.TEXT))
+        self._tip(broom, "Nieuwe identiteit (Ctrl+N of Ctrl+Shift+U)")
 
     def _build_main(self, parent):
         f = ttk.Frame(parent, padding=(4, 14, 4, 10))
@@ -199,6 +207,16 @@ class App(tk.Tk):
         self.big_btn = T.GradientButton(f, "↻   Nieuwe identiteit", self.new_identity, height=78,
                                         font=self.F["hero"], subtext="Alles wissen  ·  nieuw IP  ·  Ctrl+N")
         self.big_btn.pack(fill="x")
+
+        crow = ttk.Frame(f)
+        crow.pack(fill="x", pady=(10, 0))
+        ttk.Label(crow, text="🌍  Land:").pack(side="left")
+        self.country_choice = tk.StringVar()
+        self.country_combo = ttk.Combobox(crow, textvariable=self.country_choice, state="readonly",
+                                          width=34)
+        self.country_combo.pack(side="left", padx=(8, 0), fill="x", expand=True)
+        self.country_combo.bind("<<ComboboxSelected>>", self._on_country)
+        self._refresh_countries()
 
         row = ttk.Frame(f)
         row.pack(fill="x", pady=(10, 0))
@@ -660,6 +678,42 @@ class App(tk.Tk):
         core.save_config(self.cfg)
         self.status.set("Instellingen opgeslagen.")
 
+    def _tip(self, widget, text):
+        """Klein tekstballonnetje bij het aanwijzen."""
+        tip = {}
+
+        def show(_e):
+            w = tk.Toplevel(widget)
+            w.wm_overrideredirect(True)
+            w.geometry(f"+{widget.winfo_rootx() - 120}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
+            tk.Label(w, text=text, bg="#232846", fg="#e6e8f5", padx=8, pady=4).pack()
+            tip["w"] = w
+
+        def hide(_e):
+            if tip.get("w"):
+                tip.pop("w").destroy()
+        widget.bind("<Enter>", show, add="+")
+        widget.bind("<Leave>", hide, add="+")
+
+    def _refresh_countries(self):
+        self._countries = [("", "Willekeurig (alle landen)", len(core.list_vpn_configs()))]
+        self._countries += core.vpn_countries()
+        labels = [f"{name}  ({n})" for _, name, n in self._countries]
+        self.country_combo["values"] = labels
+        cur = (self.cfg.get("vpn_country") or "").lower()
+        idx = next((i for i, c in enumerate(self._countries) if c[0] == cur), 0)
+        self.country_choice.set(labels[idx])
+
+    def _on_country(self, _e=None):
+        i = self.country_combo.current()
+        code = self._countries[i][0] if 0 <= i < len(self._countries) else ""
+        self.cfg["vpn_country"] = code
+        core.save_config(self.cfg)
+        if code and self.cfg.get("proxy_mode") != "vpn":
+            self.status.set("Land kiezen werkt alleen met de ingebouwde VPN (tabblad Netwerk).")
+        else:
+            self.status.set(f"Volgende identiteit: {self._countries[i][1]}. Klik op Nieuwe identiteit.")
+
     def _refresh_proxy_count(self):
         n = len(core.load_proxies())
         self.proxy_count.set(f"{n} proxy's in proxies.txt")
@@ -669,6 +723,8 @@ class App(tk.Tk):
             self.vpn_count.set(f"{len(names)} VPN-server(s): {shown}")
         else:
             self.vpn_count.set("Nog geen VPN-servers toegevoegd.")
+        if hasattr(self, "country_combo"):
+            self._refresh_countries()
 
     def add_vpn_configs(self):
         paths = filedialog.askopenfilenames(
